@@ -1,6 +1,8 @@
-import ollama
-from config import settings
 import re
+
+import ollama
+
+from config import settings
 
 # Настраиваем клиент на наш хост (по умолчанию localhost:11434)
 client = ollama.Client(host=settings.OLLAMA_HOST)
@@ -61,10 +63,10 @@ async def generate_sql(user_query: str) -> str:
         options={
             "temperature": 0.0,  # Максимальная детерминированность
             "num_predict": 512,  # Достаточно для сложного SQL
-        }
+        },
     )
 
-    raw = response['response'].strip()
+    raw = response["response"].strip()
 
     # Убираем markdown код-блоки
     if raw.startswith("```"):
@@ -85,7 +87,5 @@ async def generate_sql(user_query: str) -> str:
 
     # Финальная чистка
     sql = sql.strip()
-    if not sql.endswith(';'):
-        sql += ';'
 
-    return sql
+    return sql.rstrip(";").strip()

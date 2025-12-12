@@ -1,5 +1,7 @@
 import pytest
+
 from ollama_local.client import generate_sql
+
 
 @pytest.mark.asyncio
 async def test_total_videos_count():
@@ -35,7 +37,8 @@ async def test_growth_on_date():
     assert "2025-11-28" in sql
 
     # Проверяем либо ::date, либо диапазон
-    assert ("created_at::date = '2025-11-28'" in sql) or \
-           ("created_at >= '2025-11-28' AND created_at < '2025-11-29'" in sql)
+    assert ("created_at::date = '2025-11-28'" in sql) or (
+        "created_at >= '2025-11-28' AND created_at < '2025-11-29'" in sql
+    )
 
     assert sql.strip().endswith(";")

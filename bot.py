@@ -1,15 +1,15 @@
 import asyncio
-import logging
-import time
 import re
+import time
 
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
 from aiogram.types import Message
+
 from config import settings
-from ollama_local.client import generate_sql
 from db.client import create_pool, execute_query_get_number
 from logging_config import setup_logger
+from ollama_local.client import generate_sql
 
 logger = setup_logger(__name__)
 
@@ -31,13 +31,22 @@ def is_safe_sql(sql: str) -> bool:
     if not sql_upper.startswith("SELECT"):
         return False
 
-    dangerous_keywords = ["INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE", "EXEC", "TRUNCATE"]
+    dangerous_keywords = [
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "DROP",
+        "ALTER",
+        "CREATE",
+        "EXEC",
+        "TRUNCATE",
+    ]
     for kw in dangerous_keywords:
-        if re.search(rf'\b{kw}\b', sql_upper):
+        if re.search(rf"\b{kw}\b", sql_upper):
             return False
 
     allowed_tables = {"videos", "video_snapshots"}
-    found_tables = re.findall(r'\b(videos|video_snapshots)\b', sql.lower())
+    found_tables = re.findall(r"\b(videos|video_snapshots)\b", sql.lower())
     if not found_tables or not set(found_tables).issubset(allowed_tables):
         return False
 
@@ -81,7 +90,9 @@ async def message_handler(message: Message, pool):
         return
 
     sql = sql.strip().rstrip(";")
-    logger.info(f"Сгенерированный SQL для пользователя id={user_id}: {sql} | Время генерации: {sql_gen_time:.2f}с")
+    logger.info(
+        f"Сгенерированный SQL для пользователя id={user_id}: {sql} | Время генерации: {sql_gen_time:.2f}с"
+    )
 
     if not is_safe_sql(sql):
         logger.warning(f"Отклонён небезопасный SQL от пользователя id={user_id}: {sql}")
@@ -93,11 +104,17 @@ async def message_handler(message: Message, pool):
     handler_total_time = time.time() - handler_start
 
     if number is None:
-        await message.answer("Не удалось получить результат. Возможно, запрос некорректен.")
-        logger.info(f"Отправлен ответ пользователю id={user_id}: ошибка | Общее время выполнения: {handler_total_time:.2f}с")
+        await message.answer(
+            "Не удалось получить результат. Возможно, запрос некорректен."
+        )
+        logger.info(
+            f"Отправлен ответ пользователю id={user_id}: ошибка | Общее время выполнения: {handler_total_time:.2f}с"
+        )
     else:
         await message.answer(str(number))
-        logger.info(f"Отправлен ответ пользователю id={user_id}: {number} | Общее время выполнения: {handler_total_time:.2f}с")
+        logger.info(
+            f"Отправлен ответ пользователю id={user_id}: {number} | Общее время выполнения: {handler_total_time:.2f}с"
+        )
 
 
 async def main():

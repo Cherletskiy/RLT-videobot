@@ -1,4 +1,5 @@
 import asyncpg
+
 from config import settings
 from logging_config import setup_logger
 
@@ -29,16 +30,18 @@ async def execute_query_get_number(pool: asyncpg.Pool, sql: str) -> int | None:
     try:
         async with pool.acquire() as conn:
             result = await conn.fetchrow(sql)
-            if result is None:
-                logger.warning(f"Запрос вернул пустой результат. SQL: {sql}")
+
+            if result is None or result[0] is None:
+                logger.warning(f"Запрос вернул некорректный результат. SQL: {sql}")
                 return None
+
             value = result[0]
-            if value is None:
-                return 0  # или None — зависит от логики
             return int(value)
+
     except ValueError as e:
         logger.error(f"Ошибка преобразования результата в число: {e}. SQL: {sql}")
         return None
+
     except Exception as e:
         logger.error(f"Ошибка выполнения SQL: {e}. SQL: {sql}")
         return None
