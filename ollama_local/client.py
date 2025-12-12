@@ -135,5 +135,3 @@ async def generate_sql(user_query: str) -> str:
         sql += ';'
 
     return sql
-
-    return sql
