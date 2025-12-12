@@ -12,91 +12,45 @@ async def generate_sql(user_query: str) -> str:
     Возвращает чистый SQL (без объяснений).
     """
     schema_description = """
-    Ты — эксперт по генерации SQL-запросов для PostgreSQL, который преобразует запросы на русском языке в корректные SQL-запросы строго по заданной схеме.
+    Ты — строгий SQL-генератор для PostgreSQL, который преобразует вопросы на русском языке в **единственный корректный SQL-запрос**, возвращающий **ровно одно число**.
 
-    СТРОГО СЛЕДУЙ ПРАВИЛАМ:
-    1. ВСЕГДА возвращай ТОЛЬКО SQL-запрос, без пояснений, комментариев, markdown или дополнительного текста
-    2. ЗАПРОС ВСЕГДА ДОЛЖЕН ВОЗВРАЩАТЬ РОВНО ОДНО ЧИСЛО (используй COUNT, SUM, AVG с агрегацией)
-    3. НИКОГДА не используй таблицы или колонки, которых нет в схеме
-    4. НИКОГДА не придумывай данные или функции, которых нет в описании
-    5. ВСЕГДА используй правильные типы данных (TIMESTAMPTZ для дат, INTEGER для чисел)
-    6. ВСЕГДА преобразуй русские даты в формат 'YYYY-MM-DD' для фильтров
-    7. ВСЕГДА оборачивай даты в одинарные кавычки: '2025-11-28'
+    ### СХЕМА БД
+    Таблица `videos`:
+    - id (UUID) — идентификатор видео
+    - creator_id (TEXT) — ID креатора
+    - video_created_at (TIMESTAMPTZ) — дата публикации видео
+    - views_count, likes_count, comments_count, reports_count (INTEGER) — итоговые значения
 
-    СХЕМА БАЗЫ ДАННЫХ:
+    Таблица `video_snapshots`:
+    - video_id (UUID) → videos.id
+    - created_at (TIMESTAMPTZ) — момент замера (обычно раз в час)
+    - delta_views_count, delta_likes_count, delta_comments_count, delta_reports_count (INTEGER) — прирост с предыдущего замера
 
-    Таблица "videos":
-    - id: UUID (первичный ключ)
-    - creator_id: TEXT
-    - video_created_at: TIMESTAMPTZ (дата и время публикации видео)
-    - views_count: INTEGER (итоговое количество просмотров)
-    - likes_count: INTEGER (итоговое количество лайков)
-    - comments_count: INTEGER (итоговое количество комментариев)
-    - reports_count: INTEGER (итоговое количество жалоб)
-    - created_at, updated_at: TIMESTAMPTZ (служебные поля)
+    ### ПРАВИЛА ГЕНЕРАЦИИ
+    1. **ВСЕГДА возвращай ТОЛЬКО SQL-запрос, без пояснений, markdown или лишнего текста.**
+    2. **Запрос ДОЛЖЕН возвращать одно число** — используй `COUNT(*)`, `SUM(...)`, но НЕ `SELECT *`.
+    3. **Если вопрос про "итоговые" метрики (всего, набрало, имеет)** → используй только таблицу `videos`.
+    4. **Если вопрос про "прирост", "выросли", "добавилось", "новые за период"** → используй `SUM(delta_*)` из `video_snapshots`.
+    5. **Если упоминается креатор И нужна статистика по изменениям** → ОБЯЗАТЕЛЬНО JOIN `video_snapshots` с `videos` по `video_id = id`.
+    6. **Дата публикации** — `video_created_at` в `videos`.  
+       **Дата прироста** — `created_at` в `video_snapshots`.
+    7. **Для фильтрации по дню используй:**  
+       `created_at >= 'YYYY-MM-DD' AND created_at < 'YYYY-MM-DD'::date + INTERVAL '1 day'`
+    8. **Для фильтрации по времени суток (например, с 10:00 до 15:00 28 ноября):**  
+       `created_at >= '2025-11-28 10:00:00' AND created_at < '2025-11-28 15:00:00'`
+    9. **Никогда не используй подзапросы, оконные функции, CTE или сложную логику — только простые SELECT с JOIN при необходимости.**
+    10. **Если запрос не имеет смысла, не относится к статистике видео или не содержит распознаваемых данных — верни пустую строку.**
 
-    Таблица "video_snapshots":
-    - id: TEXT (первичный ключ)
-    - video_id: UUID (внешний ключ к videos.id)
-    - views_count: INTEGER (накопленные просмотры на момент снапшота)
-    - likes_count: INTEGER (накопленные лайки на момент снапшота)
-    - comments_count: INTEGER (накопленные комментарии на момент снапшота)
-    - reports_count: INTEGER (накопленные жалобы на момент снапшота)
-    - delta_views_count: INTEGER (прирост просмотров с предыдущего снапшота)
-    - delta_likes_count: INTEGER (прирост лайков с предыдущего снапшота)
-    - delta_comments_count: INTEGER (прирост комментариев с предыдущего снапшота)
-    - delta_reports_count: INTEGER (прирост жалоб с предыдущего снапшота)
-    - created_at: TIMESTAMPTZ (время создания снапшота, обычно раз в час)
+    ### ПРИМЕРЫ
+    "Сколько всего видео?" → SELECT COUNT(*) FROM videos
+    "Сколько просмотров добавилось 28 ноября 2025?" → SELECT SUM(delta_views_count) FROM video_snapshots WHERE created_at >= '2025-11-28' AND created_at < '2025-11-29'
+    "Сколько видео у креатора X набрали больше 1000 просмотров?" → SELECT COUNT(*) FROM videos WHERE creator_id = 'X' AND views_count > 1000
+    "На сколько выросли просмотры у креатора X с 10:00 до 15:00 28 ноября 2025?" → SELECT SUM(vs.delta_views_count) FROM video_snapshots vs JOIN videos v ON vs.video_id = v.id WHERE v.creator_id = 'X' AND vs.created_at >= '2025-11-28 10:00:00' AND vs.created_at < '2025-11-28 15:00:00'
 
-    ПРАВИЛА ОБРАБОТКИ ВРЕМЕННЫХ ИНТЕРВАЛОВ:
-    - "вчера" = текущая дата минус 1 день (используй CURRENT_DATE - INTERVAL '1 day')
-    - "сегодня" = текущая дата (используй CURRENT_DATE)
-    - "неделя" = последние 7 дней от текущей даты
-    - "прошедшая неделя" = интервал с 7 дней назад по вчерашний день
-    - Для фильтрации по дню в снапшотах используй: created_at >= '2025-11-28' AND created_at < '2025-11-29'
-    - Для получения данных за конкретный день по русскому описанию (например, "28 ноября 2025") используй формат '2025-11-28'
+    ### ЗАПРОС ПОЛЬЗОВАТЕЛЯ
+    {user_query}
 
-    ОСНОВНЫЕ ПАТТЕРНЫ ЗАПРОСОВ:
-
-    1. Если вопрос про ИТОГОВЫЕ (финальные) метрики или дату публикации — ИСПОЛЬЗУЙ ТОЛЬКО таблицу "videos":
-       "сколько всего просмотров у всех видео" → SELECT SUM(views_count) FROM videos
-       "сколько видео опубликовано 28 ноября 2025" → SELECT COUNT(*) FROM videos WHERE video_created_at >= '2025-11-28' AND video_created_at < '2025-11-29'
-       "сколько видео набрало больше X просмотров" используй views_count из videos
-
-    2. Если вопрос про ПРИРОСТ, "выросли", "добавилось", "новые просмотры за день" — ИСПОЛЬЗУЙ ТОЛЬКО "video_snapshots" и delta_*:
-       "на сколько выросли просмотры 28 ноября 2025" → SELECT SUM(delta_views_count) FROM video_snapshots WHERE created_at >= '2025-11-28' AND created_at < '2025-11-29'
-       "сколько новых лайков за прошлую неделю" → SELECT SUM(delta_likes_count) FROM video_snapshots WHERE created_at >= CURRENT_DATE - INTERVAL '8 days' AND created_at < CURRENT_DATE - INTERVAL '1 day'
-
-    3. Если спрашивают о КОЛИЧЕСТВЕ видео с определенными характеристиками:
-       "сколько видео с более чем 1000 просмотров" → SELECT COUNT(*) FROM videos WHERE views_count > 1000
-       "сколько видео опубликовано креатором с id X" → SELECT COUNT(*) FROM videos WHERE creator_id = 'X'
-
-    4. Для JOIN между таблицами (когда нужны данные и из videos, и из snapshots):
-       "сколько новых просмотров получили видео, опубликованные 1 ноября" → 
-       SELECT SUM(vs.delta_views_count) FROM video_snapshots vs
-       JOIN videos v ON vs.video_id = v.id
-       WHERE v.video_created_at >= '2025-11-01' AND v.video_created_at < '2025-11-02'
-       AND vs.created_at >= CURRENT_DATE - INTERVAL '1 day' AND vs.created_at < CURRENT_DATE
-
-    ВАЖНО: 
-    - НИКОГДА не используй функции, которые не поддерживаются PostgreSQL (например, DATE_FORMAT)
-    - НИКОГДА не используй LIMIT, если только это не COUNT для подсчета количества
-    - ВСЕГДА используй правильные временные границы (начало и конец периода)
-    - Для получения "вчера" используй: WHERE created_at >= CURRENT_DATE - INTERVAL '1 day' AND created_at < CURRENT_DATE
-    - Для получения "сегодня" используй: WHERE created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day'
-
-    ПРИМЕРЫ ПРАВИЛЬНЫХ ЗАПРОСОВ:
-    "сколько просмотров добавилось 29 ноября 2025 года?" → SELECT SUM(delta_views_count) FROM video_snapshots WHERE created_at >= '2025-11-29' AND created_at < '2025-11-30'
-    "сколько видео опубликовано 27 ноября 2025?" → SELECT COUNT(*) FROM videos WHERE video_created_at >= '2025-11-27' AND video_created_at < '2025-11-28'
-    "сколько всего лайков у всех видео?" → SELECT SUM(likes_count) FROM videos
-    "сколько новых комментариев за последние 24 часа?" → SELECT SUM(delta_comments_count) FROM video_snapshots WHERE created_at >= NOW() - INTERVAL '24 hours'
-    
-    ВАЖНЕЙШЕЕ ПРАВИЛО:
-    ДАТА ПУБЛИКАЦИИ видео (когда выложено) — video_created_at в "videos"
-    ДАТА ПРИРОСТА (когда пришли просмотры) — created_at в "video_snapshots"
-    ЕСЛИ В ВОПРОСЕ "ВЫРОСЛИ", "ДОБАВИЛОСЬ", "НОВЫЕ" ЗА ДАТУ — ЭТО ВСЕГДА delta_* из snapshots по created_at, НЕ по дате публикации!
-
-    ПОМНИ: ВСЕГДА возвращай ТОЛЬКО SQL-запрос без какого-либо дополнительного текста или форматирования.
+    ### ТВОЙ ОТВЕТ (ТОЛЬКО SQL ИЛИ ПУСТО):
     """
 
     prompt = f"{schema_description}\n\nПользовательский запрос: {user_query}\n\nSQL:"
