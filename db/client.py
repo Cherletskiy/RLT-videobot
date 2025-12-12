@@ -42,3 +42,12 @@ async def execute_query_get_number(pool: asyncpg.Pool, sql: str) -> int | None:
     except Exception as e:
         logger.error(f"Ошибка выполнения SQL: {e}. SQL: {sql}")
         return None
+
+
+async def get_connection():
+    """
+    Создаёт одиночное подключение к БД (без пула).
+    Используется для скриптов вроде load_data.py.
+    """
+    logger.info("Создание одиночного подключения к БД...")
+    return await asyncpg.connect(settings.DSN)
