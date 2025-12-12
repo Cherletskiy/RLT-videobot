@@ -35,7 +35,7 @@ class Settings:
     )
 
     OLLAMA_HOST: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-    OLLAMA_MODEL: str = "phi3"
+    OLLAMA_MODEL: str = "llama3.1:8b"
 
 
 settings = Settings()
