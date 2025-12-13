@@ -12,25 +12,10 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}" ]
       interval: 10s
       timeout: 5s
       retries: 5
-
-  pgadmin:
-    image: dpage/pgadmin4
-    container_name: pgadmin_container
-    restart: always
-    environment:
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
-    ports:
-      - 8080:80
-    depends_on:
-      db:
-        condition: service_healthy
-    volumes:
-      - pgadmin_data:/var/lib/pgadmin
 
   ollama:
     image: ollama/ollama:latest
@@ -40,62 +25,30 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
-    command: serve
     healthcheck:
-      test: ["CMD", "ollama", "list"]
+      test: [ "CMD", "ollama", "list" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  init-data:
-    build:
-      context: .
-    container_name: videobot_init
-    depends_on:
-      db:
-        condition: service_healthy
-      ollama:
-        condition: service_healthy
-    environment:
-      - DB_USER=${DB_USER}
-      - DB_PASSWORD=${DB_PASSWORD}
-      - DB_NAME=${DB_NAME}
-      - DB_HOST=db
-      - DB_PORT=5432
-      - OLLAMA_HOST=http://ollama:11434
-      - LOCAL_APP=False
-    volumes:
-      - ./videos.json:/app/videos.json:ro
-    command: >
-      sh -c "
-        echo 'Ожидание готовности Ollama и загрузка модели...' &&
-        python ollama_local/pull_model.py &&
-        echo 'Загрузка данных...' &&
-        python load_data.py &&
-        echo 'Инициализация завершена.'
-      "
-    restart: "no"
-
   bot:
-    build:
-      context: .
+    build: .
     container_name: videobot_bot
     depends_on:
-      init-data:
-        condition: service_completed_successfully
+      - db
+      - ollama
     environment:
       - BOT_TOKEN=${BOT_TOKEN}
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_NAME=${DB_NAME}
-      - DB_HOST=db
-      - DB_PORT=5432
-      - OLLAMA_HOST=http://ollama:11434
-      - OLLAMA_MODEL=llama3.1:8b
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - OLLAMA_HOST=${OLLAMA_HOST}
+      - OLLAMA_MODEL=${OLLAMA_MODEL}
       - LOCAL_APP=False
     restart: unless-stopped
 
 volumes:
   postgres_data:
   ollama_data:
-  pgadmin_data:

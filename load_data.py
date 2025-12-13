@@ -1,6 +1,8 @@
 import asyncio
 import json
-
+import argparse
+import sys
+from pathlib import Path
 from dateutil.parser import isoparse
 
 from db.client import get_connection
@@ -8,7 +10,7 @@ from logging_config import setup_logger
 
 logger = setup_logger(__name__)
 
-JSON_FILE = "videos.json"
+DEFAULT_JSON_FILE = "videos.json"
 
 
 def clean_keys(obj):
@@ -24,11 +26,37 @@ def clean_keys(obj):
         return obj
 
 
-async def load_data():
-    logger.info("Loading data from JSON...")
-    with open(JSON_FILE, "r", encoding="utf-8") as f:
-        raw_data = json.load(f)
-        data = clean_keys(raw_data)
+def parse_arguments():
+    parser = argparse.ArgumentParser(
+        description="Load video data from JSON file into the database."
+    )
+    parser.add_argument(
+        "json_file",
+        nargs="?",
+        default=DEFAULT_JSON_FILE,
+        help=f"Path to the JSON file (default: {DEFAULT_JSON_FILE})",
+    )
+    return parser.parse_args()
+
+
+async def load_data(json_file: str):
+    json_path = Path(json_file)
+    if not json_path.exists():
+        logger.error(f"Error: File not found: {json_path}")
+        sys.exit(1)
+
+    logger.info(f"Loading data from {json_path}...")
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            raw_data = json.load(f)
+            data = clean_keys(raw_data)
+    except json.JSONDecodeError as e:
+        logger.error(f"Error decoding JSON: {e}")
+        sys.exit(1)
+
+    if "videos" not in data:
+        logger.error("Invalid JSON format: missing 'videos' key")
+        sys.exit(1)
 
     videos = data["videos"]
     logger.info(f"Found {len(videos)} videos")
@@ -81,9 +109,13 @@ async def load_data():
                         isoparse(snap["updated_at"]),
                     )
         logger.info("Data loaded successfully")
+    except Exception as e:
+        logger.error(f"An error occurred during data loading: {e}")
+        sys.exit(1)
     finally:
         await conn.close()
 
 
 if __name__ == "__main__":
-    asyncio.run(load_data())
+    args = parse_arguments()
+    asyncio.run(load_data(args.json_file))
