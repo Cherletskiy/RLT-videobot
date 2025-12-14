@@ -64,7 +64,7 @@ LOCAL_APP=False
 Это развернёт PostgreSQL, Ollama и бота в контейнерах.
 
 ```bash
-docker compose up -d
+docker-compose up -d
 ```
 
 - PostgreSQL доступен на порту 5433 (хост) / 5432 (внутри Docker).
@@ -74,34 +74,34 @@ docker compose up -d
 ### 5. Применение миграций (создание таблиц в БД)
 Это создаст таблицы `videos` и `video_snapshots` с индексами.
 ```bash
-docker compose exec bot python migrations/migrate.py
+docker-compose exec bot python -m migrations/migrate.py
 ```
 
 ### 6. Загрузка данных из JSON
 Скрипт парсит `videos.json`, очищает данные и вставляет в таблицы (с обработкой конфликтов по ID).
 
 ```bash
-docker compose exec bot python load_data.py videos.json
+docker-compose exec bot python -m load_data.py videos.json
 ```
 (Замените `videos.json` на имя вашего файла, если нужно.)
 
 ### 7. Загрузка LLM-модели (один раз)
 Ollama скачает модель Llama 3.1:8b (~4.7 ГБ) автоматически при первом обращении, но для ускорения:
 ```bash
-docker compose exec ollama ollama pull llama3.1:8b
+docker-compose exec ollama ollama pull llama3.1:8b
 ```
 
 Бот готов! Откройте Telegram, найдите вашего бота и отправьте запрос, например: `/start` или "Сколько всего видео?".
 
 ### 8. Остановка
 ```bash
-docker compose down
+docker-compose down
 ```
 Данные в БД и модель Ollama сохраняются в volumes (`postgres_data` и `ollama_data`).
 
 При повторном запуске будет достаточно выполнить:
 ```bash
-docker compose up -d
+docker-compose up -d
 ```
 
 ---
