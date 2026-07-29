@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.infrastructure.sql_generator import OllamaSqlGenerator
@@ -18,7 +19,7 @@ class BenchmarkResult:
         return self.sql_match and self.validation_match
 
 
-def _fake_generate_factory(response: str):
+def _fake_generate_factory(response: str) -> Callable[..., dict[str, str]]:
     def fake_generate(**_: object) -> dict[str, str]:
         return {"response": response}
 

@@ -1,6 +1,9 @@
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from app.application.dto import QueryAuditEvent, ValidationResult
+
+if TYPE_CHECKING:
+    from app.application.diagnostics import ProbeStatus
 
 
 class SqlGenerator(Protocol):
@@ -17,3 +20,7 @@ class NumberQueryExecutor(Protocol):
 
 class QueryAuditWriter(Protocol):
     async def write(self, event: QueryAuditEvent) -> None: ...
+
+
+class ServiceProbe(Protocol):
+    async def check(self) -> "ProbeStatus": ...

@@ -2,8 +2,11 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
+from app.application.diagnostics import DiagnosticsService
 from app.application.dto import AnalyticsResponse
 from app.application.services import AnalyticsQueryService
+from app.presentation.telegram.diagnostics import render_diagnostics_report
+from config import get_settings
 
 router = Router()
 
@@ -12,7 +15,7 @@ router = Router()
 async def start_handler(message: Message) -> None:
     await message.answer(
         "Send a Russian analytics question about video performance. "
-        "Use /explain <query> to inspect the generated SQL.",
+        "Use /explain <query> to inspect the generated SQL. Use /health for diagnostics.",
     )
 
 
@@ -37,6 +40,13 @@ def _extract_query(message: Message) -> str | None:
         return None
 
     return query
+
+
+def _is_admin(message: Message) -> bool:
+    if message.from_user is None:
+        return False
+    settings = get_settings()
+    return message.from_user.id in settings.admin_telegram_user_ids
 
 
 async def _handle_query(
@@ -68,6 +78,16 @@ async def explain_handler(message: Message, query_service: AnalyticsQueryService
         return
 
     await _handle_query(message, query_service, query, explain=True)
+
+
+@router.message(Command("health"))
+async def health_handler(message: Message, diagnostics_service: DiagnosticsService) -> None:
+    if not _is_admin(message):
+        await message.answer("Command is not available.")
+        return
+
+    report = await diagnostics_service.run()
+    await message.answer(render_diagnostics_report(report))
 
 
 @router.message()

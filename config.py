@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Any, cast
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,23 @@ class Settings(BaseSettings):
     app_db_password: str = Field(default="videobot_reader", alias="APP_DB_PASSWORD")
     ollama_host: str = Field(default="http://ollama:11434", alias="OLLAMA_HOST")
     ollama_model: str = Field(default="llama3.1:8b", alias="OLLAMA_MODEL")
+    admin_telegram_user_ids: tuple[int, ...] = Field(
+        default=(),
+        alias="ADMIN_TELEGRAM_USER_IDS",
+    )
+
+    @field_validator("admin_telegram_user_ids", mode="before")
+    @classmethod
+    def parse_admin_telegram_user_ids(cls, value: object) -> object:
+        if value is None or value == "":
+            return ()
+        if isinstance(value, tuple):
+            return value
+        if isinstance(value, list):
+            return tuple(int(item) for item in value)
+        if isinstance(value, str):
+            return tuple(int(item.strip()) for item in value.split(",") if item.strip())
+        return value
 
     @property
     def admin_dsn(self) -> str:

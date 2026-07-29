@@ -58,6 +58,7 @@ docker compose exec bot uv run python load_data.py videos.json
 
 `DB_USER` and `DB_PASSWORD` are admin credentials for migrations and data loading.
 `APP_DB_USER` and `APP_DB_PASSWORD` are the read-only runtime credentials used by the bot.
+`ADMIN_TELEGRAM_USER_IDS` is a comma-separated allowlist for admin-only bot commands.
 
 ## Quality
 
@@ -73,6 +74,12 @@ Run the benchmark suite:
 
 ```bash
 uv run python -m benchmarks.runner
+```
+
+Run diagnostics:
+
+```bash
+uv run python healthcheck.py
 ```
 
 ## Project layout
@@ -93,6 +100,7 @@ uv run python -m benchmarks.runner
 
 - Plain message: returns one numeric result
 - `/explain <query>`: returns status, generated SQL, validation details, and result when available
+- `/health`: admin-only runtime diagnostics for the database and Ollama
 
 ## Security model
 
@@ -110,3 +118,9 @@ uv run python -m benchmarks.runner
 - benchmark cases live in `benchmarks/cases.py`
 - the local runner validates SQL normalization and validation outcomes
 - use `uv run python -m benchmarks.runner` to print a benchmark summary
+
+## Diagnostics
+
+- `healthcheck.py` runs runtime diagnostics from the command line
+- Docker uses the same healthcheck command for the bot container
+- the bot exposes `/health` for admin-only runtime checks

@@ -2,7 +2,9 @@ import asyncio
 
 from aiogram import Bot, Dispatcher
 
+from app.application.diagnostics import DiagnosticsService
 from app.application.services import AnalyticsQueryService
+from app.infrastructure.diagnostics import DatabaseProbe, OllamaProbe
 from app.infrastructure.query_repository import (
     PostgresAnalyticsRepository,
     PostgresQueryAuditRepository,
@@ -30,8 +32,14 @@ async def main() -> None:
         query_executor=PostgresAnalyticsRepository(pool),
         audit_writer=PostgresQueryAuditRepository(pool),
     )
+    diagnostics_service = DiagnosticsService(
+        probes=(
+            DatabaseProbe(pool),
+            OllamaProbe(settings.ollama_host),
+        ),
+    )
 
-    dispatcher.update.middleware(QueryServiceMiddleware(query_service))
+    dispatcher.update.middleware(QueryServiceMiddleware(query_service, diagnostics_service))
     dispatcher.include_router(router)
 
     try:
