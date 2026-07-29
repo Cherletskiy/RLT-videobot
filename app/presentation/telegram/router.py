@@ -73,8 +73,8 @@ async def _handle_query(
 @router.message(Command("explain"))
 async def explain_handler(message: Message, query_service: AnalyticsQueryService) -> None:
     if not _is_admin(message):
-            await message.answer("Command is not available.")
-            return
+        await message.answer("Command is not available.")
+        return
     query = _extract_query(message)
     if query is None:
         await message.answer("Send a text query.")
