@@ -31,14 +31,15 @@ services:
       timeout: 5s
       retries: 10
 
-  bot:
+  bootstrap:
     build: .
-    container_name: videobot_bot
+    container_name: videobot_bootstrap
     depends_on:
-      - db
-      - ollama
+      db:
+        condition: service_healthy
     environment:
       - BOT_TOKEN=${BOT_TOKEN}
+      - ADMIN_TELEGRAM_USER_IDS=${ADMIN_TELEGRAM_USER_IDS}
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
       - APP_DB_USER=${APP_DB_USER}
@@ -48,6 +49,33 @@ services:
       - DB_PORT=${DB_PORT}
       - OLLAMA_HOST=${OLLAMA_HOST}
       - OLLAMA_MODEL=${OLLAMA_MODEL}
+      - BOOTSTRAP_DATA_FILE=${BOOTSTRAP_DATA_FILE:-videos.json}
+    command: ["uv", "run", "python", "bootstrap.py"]
+    restart: "no"
+
+  bot:
+    build: .
+    container_name: videobot_bot
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    environment:
+      - BOT_TOKEN=${BOT_TOKEN}
+      - ADMIN_TELEGRAM_USER_IDS=${ADMIN_TELEGRAM_USER_IDS}
+      - DB_USER=${DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - APP_DB_USER=${APP_DB_USER}
+      - APP_DB_PASSWORD=${APP_DB_PASSWORD}
+      - DB_NAME=${DB_NAME}
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - OLLAMA_HOST=${OLLAMA_HOST}
+      - OLLAMA_MODEL=${OLLAMA_MODEL}
+      - BOOTSTRAP_DATA_FILE=${BOOTSTRAP_DATA_FILE:-videos.json}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "uv", "run", "python", "healthcheck.py"]

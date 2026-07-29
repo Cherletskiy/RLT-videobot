@@ -39,19 +39,23 @@ async def ensure_runtime_read_only_role(conn: asyncpg.Connection) -> None:
             IF NOT EXISTS (
                 SELECT 1
                 FROM pg_catalog.pg_roles
-                WHERE rolname = $1
+                WHERE rolname = {settings.app_db_user!r}
             ) THEN
-                EXECUTE 'CREATE ROLE {quoted_role} LOGIN PASSWORD '
-                    || quote_literal($2);
+                EXECUTE format(
+                    'CREATE ROLE %I LOGIN PASSWORD %L',
+                    {settings.app_db_user!r},
+                    {settings.app_db_password!r}
+                );
             ELSE
-                EXECUTE 'ALTER ROLE {quoted_role} WITH LOGIN PASSWORD '
-                    || quote_literal($2);
+                EXECUTE format(
+                    'ALTER ROLE %I WITH LOGIN PASSWORD %L',
+                    {settings.app_db_user!r},
+                    {settings.app_db_password!r}
+                );
             END IF;
         END
         $$;
-        """,
-        settings.app_db_user,
-        settings.app_db_password,
+        """
     )
 
     await conn.execute(f"REVOKE ALL ON DATABASE {quoted_db} FROM {quoted_role}")

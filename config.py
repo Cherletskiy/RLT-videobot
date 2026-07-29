@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     app_db_password: str = Field(default="videobot_reader", alias="APP_DB_PASSWORD")
     ollama_host: str = Field(default="http://ollama:11434", alias="OLLAMA_HOST")
     ollama_model: str = Field(default="llama3.1:8b", alias="OLLAMA_MODEL")
+    bootstrap_data_file: str = Field(default="videos.json", alias="BOOTSTRAP_DATA_FILE")
     admin_telegram_user_ids: tuple[int, ...] = Field(
         default=(),
         alias="ADMIN_TELEGRAM_USER_IDS",
@@ -32,6 +33,8 @@ class Settings(BaseSettings):
     def parse_admin_telegram_user_ids(cls, value: object) -> object:
         if value is None or value == "":
             return ()
+        if isinstance(value, int):
+            return (value,)
         if isinstance(value, tuple):
             return value
         if isinstance(value, list):

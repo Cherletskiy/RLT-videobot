@@ -51,14 +51,21 @@ uv run python bot.py
 ## Docker
 
 ```bash
-docker compose up -d
-docker compose exec bot uv run python -m migrations.migrate
-docker compose exec bot uv run python load_data.py videos.json
+docker compose up -d --build
 ```
 
 `DB_USER` and `DB_PASSWORD` are admin credentials for migrations and data loading.
 `APP_DB_USER` and `APP_DB_PASSWORD` are the read-only runtime credentials used by the bot.
 `ADMIN_TELEGRAM_USER_IDS` is a comma-separated allowlist for admin-only bot commands.
+`BOOTSTRAP_DATA_FILE` points to the dataset used by the bootstrap service.
+
+The Docker flow is automatic:
+
+- waits for PostgreSQL
+- applies migrations
+- provisions the runtime read-only role
+- loads the dataset when the database is empty
+- starts the bot after bootstrap completes
 
 ## Quality
 

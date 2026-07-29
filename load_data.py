@@ -58,6 +58,11 @@ async def load_data(json_file: str) -> None:
 
     conn = await get_connection()
     try:
+        already_loaded = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM videos LIMIT 1)")
+        if already_loaded:
+            logger.info("data already present, import skipped")
+            return
+
         async with conn.transaction():
             for video in videos:
                 await conn.execute(
