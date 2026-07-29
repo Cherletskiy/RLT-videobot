@@ -66,10 +66,14 @@ uv run pre-commit run --all-files
 
 ## Project layout
 
-- `bot.py` Telegram adapter
+- `bot.py` application entrypoint
+- `app/presentation/telegram` Telegram adapter
+- `app/application` use-case orchestration
+- `app/infrastructure/sql_generator.py` Ollama SQL generation
+- `app/infrastructure/sql_validator.py` SQL validation
+- `app/infrastructure/query_repository.py` PostgreSQL query execution
 - `config.py` application settings
 - `db/client.py` PostgreSQL access
-- `ollama_local/client.py` SQL generation
 - `migrations/` SQL migrations
 - `load_data.py` JSON import
 - `tests/` unit tests
