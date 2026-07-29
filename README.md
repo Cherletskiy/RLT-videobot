@@ -69,6 +69,12 @@ uv run pytest
 uv run pre-commit run --all-files
 ```
 
+Run the benchmark suite:
+
+```bash
+uv run python -m benchmarks.runner
+```
+
 ## Project layout
 
 - `bot.py` application entrypoint
@@ -98,3 +104,9 @@ uv run pre-commit run --all-files
 
 - every request is persisted to `query_audit_log`
 - stored fields include user query, generated SQL, validation outcome, result, error message, and latency
+
+## Benchmarking
+
+- benchmark cases live in `benchmarks/cases.py`
+- the local runner validates SQL normalization and validation outcomes
+- use `uv run python -m benchmarks.runner` to print a benchmark summary
