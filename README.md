@@ -34,6 +34,8 @@ Apply migrations:
 uv run python -m migrations.migrate
 ```
 
+The migration step also provisions the read-only runtime role used by the bot.
+
 Load data:
 
 ```bash
@@ -53,6 +55,9 @@ docker compose up -d
 docker compose exec bot uv run python -m migrations.migrate
 docker compose exec bot uv run python load_data.py videos.json
 ```
+
+`DB_USER` and `DB_PASSWORD` are admin credentials for migrations and data loading.
+`APP_DB_USER` and `APP_DB_PASSWORD` are the read-only runtime credentials used by the bot.
 
 ## Quality
 
@@ -82,3 +87,9 @@ uv run pre-commit run --all-files
 
 - Plain message: returns one numeric result
 - `/explain <query>`: returns status, generated SQL, validation details, and result when available
+
+## Security model
+
+- SQL is validated before execution
+- the bot uses a read-only PostgreSQL role at runtime
+- migrations and data import use admin credentials
