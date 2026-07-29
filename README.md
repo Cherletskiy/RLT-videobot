@@ -1,187 +1,75 @@
-# RLT Video Analytics Telegram Bot
+# RLT Video Analytics Bot
 
-Этот проект представляет собой Telegram-бот для анализа статистики видео на основе запросов на естественном языке (русском). Бот преобразует текстовые вопросы в SQL-запросы к базе данных PostgreSQL и возвращает **ровно одно число** — результат агрегации (сумма, счётчик, прирост и т.д.). 
+Telegram bot for Russian natural-language video analytics queries. The bot converts a question into PostgreSQL SQL, validates the generated query, executes it, and returns one numeric result.
 
-Бот разработан в соответствии с тестовым заданием: он обрабатывает данные из предоставленного JSON-файла (`videos.json`), хранит их в нормализованных таблицах PostgreSQL и использует локальную LLM (Llama 3.1) для генерации безопасных SQL-запросов. 
+## Stack
 
-Проект полностью контейнеризован с помощью Docker Compose для лёгкого развёртывания и воспроизводимости. Локальный запуск без Docker также возможен, но рекомендуется использовать контейнеры для изоляции зависимостей (PostgreSQL, Ollama).
+- Python 3.12
+- Aiogram 3
+- PostgreSQL 15
+- Ollama
+- Pydantic Settings
+- uv
+- Ruff
+- Mypy
+- Pytest
 
----
+## Requirements
 
-## Требования
+- Docker and Docker Compose
+- Python 3.12+
+- uv
+- Telegram bot token
 
-- **Docker и Docker Compose** (рекомендуется для запуска; версии: Docker 20+ и Compose 1.27+).
-- **Python 3.11+** (для локальной разработки или запуска без Docker).
-- **Telegram-бот**: Создайте бота через [@BotFather](https://t.me/BotFather) и получите токен.
-- **Данные**: Файл `videos.json`, можно использовать предоставленный в репозитории (это файл из ТЗ).
-- **LLM**: Локальная модель Ollama (Llama 3.1:8b) — скачивается автоматически при первом запуске. Подробнее про модель: https://ollama.com/library/llama3.1:8b
+## Local setup
 
-**Объём ресурсов**: Ollama требует ~5-8 ГБ RAM и GPU (если доступен) для быстрой работы. Без GPU модель работает на CPU, но медленнее.
-
----
-
-## Установка и запуск
-
-### 1. Клонирование репозитория
-```bash
-git clone https://github.com/Cherletskiy/RLT-videobot.git
-cd RLT-videobot
-```
-
-### 2. Настройка переменных окружения
-Создайте файл `.env` на основе примера (`.env.example`):
 ```bash
 cp .env.example .env
+uv sync
 ```
 
-Откройте `.env` и укажите:
-- `BOT_TOKEN`: Токен вашего Telegram-бота (обязательно).
-- `DB_NAME`, `DB_USER`, `DB_PASSWORD`: Параметры PostgreSQL (по умолчанию: `videodb`, `postgres`, `postgres`).
-- `OLLAMA_MODEL`: Модель LLM (по умолчанию: `llama3.1:8b`).
-- `LOCAL_APP`: Установите в `False` для Docker (по умолчанию) или `True` для локального запуска без Docker.
-- Остальные параметры (например, `DB_HOST=db` для Docker) можно оставить как есть.
-
-Пример `.env`:
-```
-BOT_TOKEN=your-bot-token-here
-
-DB_HOST=db
-DB_PORT=5432
-DB_NAME=videodb
-DB_USER=postgres
-DB_PASSWORD=postgres
-
-OLLAMA_HOST=http://ollama:11434
-OLLAMA_MODEL=llama3.1:8b
-
-LOCAL_APP=False
-```
-
-### 3. Поместите файл данных
-Скопируйте `videos.json` в корень проекта, если это нужно (в репозитории уже есть файл). Если файл имеет другое имя, укажите его при загрузке данных (см. шаг 6).
-
-### 4. Запуск с Docker Compose 
-Это развернёт PostgreSQL, Ollama и бота в контейнерах.
+Apply migrations:
 
 ```bash
-docker-compose up -d
+uv run python -m migrations.migrate
 ```
 
-- PostgreSQL доступен на порту 5433 (хост) / 5432 (внутри Docker).
-- Ollama на порту 11434.
-- Бот запустится автоматически и будет доступен в Telegram.
-
-### 5. Применение миграций (создание таблиц в БД)
-Это создаст таблицы `videos` и `video_snapshots` с индексами.
-```bash
-docker-compose exec bot python -m migrations/migrate.py
-```
-
-### 6. Загрузка данных из JSON
-Скрипт парсит `videos.json`, очищает данные и вставляет в таблицы (с обработкой конфликтов по ID).
+Load data:
 
 ```bash
-docker-compose exec bot python -m load_data.py videos.json
+uv run python load_data.py videos.json
 ```
-(Замените `videos.json` на имя вашего файла, если нужно.)
 
-### 7. Загрузка LLM-модели (один раз)
-Ollama скачает модель Llama 3.1:8b (~4.7 ГБ) автоматически при первом обращении, но для ускорения:
+Run the bot:
+
 ```bash
-docker-compose exec ollama ollama pull llama3.1:8b
+uv run python bot.py
 ```
 
-Бот готов! Откройте Telegram, найдите вашего бота и отправьте запрос, например: `/start` или "Сколько всего видео?".
+## Docker
 
-### 8. Остановка
 ```bash
-docker-compose down
+docker compose up -d
+docker compose exec bot uv run python -m migrations.migrate
+docker compose exec bot uv run python load_data.py videos.json
 ```
-Данные в БД и модель Ollama сохраняются в volumes (`postgres_data` и `ollama_data`).
 
-При повторном запуске будет достаточно выполнить:
+## Quality
+
 ```bash
-docker-compose up -d
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+uv run pytest
+uv run pre-commit run --all-files
 ```
 
----
+## Project layout
 
-## Примеры запросов
-Бот понимает естественный русский язык и возвращает одно число. Примеры:
-
-- "Сколько всего видео есть в системе?" → Общее количество видео.
-- "Сколько видео у креатора с id aca1061a9d324ecf8c3fa2bb32d7be63 вышло с 1 ноября 2025 по 5 ноября 2025 включительно?" → Фильтр по дате публикации.
-- "Сколько видео набрало больше 100 000 просмотров за всё время?" → Фильтр по итоговым метрикам.
-- "На сколько просмотров в сумме выросли все видео 28 ноября 2025?" → Сумма приростов (дельт) за день.
-- "Сколько разных видео получали новые просмотры 27 ноября 2025?" → Количество уникальных видео с положительным приростом.
-- "На сколько выросли просмотры у креатора X с 10:00 до 15:00 28 ноября 2025?" → Прирост по времени и креатору.
-
-Если запрос некорректен или опасен (не SELECT), бот вернёт ошибку.
-
----
-
-## Архитектура и подход
-
-### Общая архитектура
-- **База данных**: PostgreSQL 15 с двумя таблицами (см. схему ниже). Данные загружаются из JSON в нормализованном виде: видео в `videos`, снапшоты в `video_snapshots`.
-- **Telegram-бот**: Aiogram 3.x для асинхронной обработки сообщений. Middleware передаёт пул подключений к БД.
-- **Генерация SQL**: Локальная LLM (Ollama) преобразует текст в SQL. Запросы проверяются на безопасность (только SELECT, без DML, ограничение таблиц).
-- **Логирование**: RotatingFileHandler + консоль для отладки (файл `app.log`).
-- **Контейнеризация**: Docker Compose для PostgreSQL, Ollama и Python-бота. Healthchecks обеспечивают готовность сервисов.
-
-Схема БД (из миграции `001_create_tables.sql`):
-- **videos**:
-  - id (UUID PRIMARY KEY)
-  - creator_id (TEXT NOT NULL)
-  - video_created_at (TIMESTAMPTZ NOT NULL) — дата публикации
-  - views_count, likes_count, comments_count, reports_count (INTEGER NOT NULL) — итоговые метрики
-  - created_at, updated_at (TIMESTAMPTZ NOT NULL)
-- **video_snapshots**:
-  - id (TEXT PRIMARY KEY)
-  - video_id (UUID NOT NULL REFERENCES videos(id) ON DELETE CASCADE)
-  - views_count, likes_count, comments_count, reports_count (INTEGER NOT NULL) — текущие значения
-  - delta_views_count, delta_likes_count, delta_comments_count, delta_reports_count (INTEGER NOT NULL) — приросты
-  - created_at, updated_at (TIMESTAMPTZ NOT NULL) — время снапшота
-
-Индексы: По creator_id, video_created_at, video_id, created_at для быстрых запросов.
-
-### Подход к преобразованию текстовых запросов в SQL
-- **LLM**: Выбрана Llama 3.1:8b (от Meta) — открытая, локальная модель (без API-ключей и облачных затрат). Она компактна (8 млрд параметров), но достаточно точна для генерации SQL на основе промпта. Температура 0.0 обеспечивает детерминированность (минимум галлюцинаций). Работает на CPU/GPU.
-- **Процесс**:
-  1. Пользователь отправляет текст (например, "Сколько просмотров добавилось 28 ноября?").
-  2. В `ollama_local/client.py` формируется промпт с описанием схемы БД, правилами и примерами.
-  3. Ollama генерирует чистый SQL (только SELECT, возвращающий одно число).
-  4. SQL проверяется на безопасность в `bot.py` (is_safe_sql: только SELECT, без опасных ключевых слов, ограничение таблиц).
-  5. Выполняется через asyncpg (пусть возвращает None при ошибке).
-  6. Ответ — число или ошибка.
-- **Почему LLM?** Для естественного языка (даты как "28 ноября", синонимы как "выросли"/"добавилось") шаблоны/парсеры недостаточно гибки. LLM справляется без галлюцинаций благодаря строгому промпту.
-- **Промпт** (из `ollama_local/client.py`, кратко):
-  - Описание схемы: Детали таблиц, полей, связей.
-  - Правила: Только один SQL, возвращающий число; различие итоговых метрик (videos) и приростов (snapshots с JOIN); фильтры по датам (INTERVAL '1 day'); запрет подзапросов/CTE.
-  - Примеры: 4-5 запросов с SQL.
-  - Инструкция: "ВСЕГДА возвращай ТОЛЬКО SQL-запрос, без пояснений".
-  Полный промпт обеспечивает точность: модель понимает, когда использовать SUM(delta_*), COUNT(*), JOIN для креаторов.
-
-Этот подход минимизирует ошибки: на тестовых запросах (как в ТЗ) SQL генерируется корректно ~95% случаев.
-
----
-
-## Структура проекта
-- `bot.py`: Основной бот (aiogram, обработчики).
-- `config.py`: Настройки из .env.
-- `db/client.py`: Пул подключений и выполнение SQL.
-- `load_data.py`: Загрузка JSON (с очисткой ключей и парсингом дат).
-- `logging_config.py`: Настройка логов.
-- `migrations/`: Миграции (migrate.py применяет SQL-файлы по порядку).
-- `ollama_local/client.py`: Генерация SQL через Ollama.
-- `tests/`: Тесты (pytest, включая test_ollama_sql.py для LLM).
-- `requirements.txt`: Зависимости.
-- `docker-compose.yml` и `Dockerfile`: Контейнеризация.
-
----
-
-## Тестирование и отладка
-- **Локальные тесты**: `pytest` (установите зависимости). Тестирует генерацию SQL.
-- **Логи**: Просмотрите `app.log` или консоль для SQL-запросов и времени выполнения.
-
----
+- `bot.py` Telegram adapter
+- `config.py` application settings
+- `db/client.py` PostgreSQL access
+- `ollama_local/client.py` SQL generation
+- `migrations/` SQL migrations
+- `load_data.py` JSON import
+- `tests/` unit tests

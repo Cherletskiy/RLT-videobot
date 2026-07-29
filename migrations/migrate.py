@@ -1,40 +1,35 @@
-import os
 import asyncio
+from pathlib import Path
+
 from db.client import get_connection
 from logging_config import setup_logger
 
 logger = setup_logger(__name__)
 
 
+def get_migration_files(migrations_dir: str) -> list[Path]:
+    directory = Path(migrations_dir)
+    if not directory.exists():
+        logger.warning("migration directory not found: %s", directory)
+        return []
+
+    files = sorted(path for path in directory.iterdir() if path.suffix == ".sql")
+    if not files:
+        logger.warning("no sql migrations found")
+
+    return files
+
+
 async def apply_migrations(migrations_dir: str = "migrations") -> None:
-    """
-    Применяет SQL-миграции из указанной директории.
-    Файлы применяются в алфавитном порядке (например, 001_*.sql, 002_*.sql).
-    """
-    logger.info(f"Применение миграций из директории: {migrations_dir}")
-
-    if not os.path.exists(migrations_dir):
-        logger.warning(f"Директория миграций не найдена: {migrations_dir}")
-        return
-
-    migration_files = sorted([
-        f for f in os.listdir(migrations_dir)
-        if f.endswith('.sql')
-    ])
-
-    if not migration_files:
-        logger.warning("Нет SQL-миграций для применения")
+    files = get_migration_files(migrations_dir)
+    if not files:
         return
 
     conn = await get_connection()
     try:
-        for filename in migration_files:
-            filepath = os.path.join(migrations_dir, filename)
-            logger.info(f"Применение миграции: {filename}")
-            with open(filepath, "r", encoding="utf-8") as f:
-                sql = f.read()
-            await conn.execute(sql)
-        logger.info("Все миграции успешно применены")
+        for path in files:
+            logger.info("applying migration: %s", path.name)
+            await conn.execute(path.read_text(encoding="utf-8"))
     finally:
         await conn.close()
 

@@ -1,44 +1,35 @@
-import pytest
-
-from ollama_local.client import generate_sql
-
-
-@pytest.mark.asyncio
-async def test_total_videos_count():
-    query = "Сколько всего видео есть в системе?"
-    sql = await generate_sql(query)
-    print("\nSQL (всего видео):", sql)
-
-    assert sql.strip().endswith("SELECT COUNT(*) FROM videos;")
+from bot import is_safe_sql
+from ollama_local.client import _generate_sql_sync
 
 
-@pytest.mark.asyncio
-async def test_video_with_100k_views():
-    query = "Сколько видео набрало больше 100000 просмотров за всё время?"
-    sql = await generate_sql(query)
-    print("\nSQL (>100k просмотров):", sql)
+def test_generate_sql_strips_code_fence_and_suffix() -> None:
+    def fake_generate(**_: object) -> dict[str, str]:
+        return {"response": "```sql\nSELECT COUNT(*) FROM videos;\n```"}
 
-    normalized = sql.lower().replace(" ", "")
-    assert "selectcount(*)" in normalized
-    assert "fromvideos" in normalized
-    assert "views_count>100000" in normalized or "views_count > 100000" in sql.lower()
-    assert sql.strip().endswith(";")
+    sql = _generate_sql_sync("Сколько всего видео?", generate=fake_generate)
+
+    assert sql == "SELECT COUNT(*) FROM videos"
 
 
-@pytest.mark.asyncio
-async def test_growth_on_date():
-    query = "На сколько просмотров в сумме выросли все видео 28 ноября 2025?"
-    sql = await generate_sql(query)
-    print("\nSQL (прирост 28 ноября):", sql)
+def test_generate_sql_keeps_select_only() -> None:
+    def fake_generate(**_: object) -> dict[str, str]:
+        return {"response": "SQL: SELECT SUM(delta_views_count) FROM video_snapshots;"}
 
-    # Принимаем оба варианта фильтрации по дню
-    assert "sum(delta_views_count)" in sql.lower()
-    assert "video_snapshots" in sql.lower()
-    assert "2025-11-28" in sql
-
-    # Проверяем либо ::date, либо диапазон
-    assert ("created_at::date = '2025-11-28'" in sql) or (
-        "created_at >= '2025-11-28' AND created_at < '2025-11-29'" in sql
+    sql = _generate_sql_sync(
+        ("На сколько просмотров в сумме выросли все видео 28 ноября 2025?"),
+        generate=fake_generate,
     )
 
-    assert sql.strip().endswith(";")
+    assert sql == "SELECT SUM(delta_views_count) FROM video_snapshots"
+
+
+def test_is_safe_sql_accepts_expected_tables() -> None:
+    assert is_safe_sql("SELECT COUNT(*) FROM videos")
+    assert is_safe_sql(
+        "SELECT SUM(vs.delta_views_count) FROM video_snapshots AS vs "
+        "JOIN videos AS v ON vs.video_id = v.id",
+    )
+
+
+def test_is_safe_sql_rejects_dml() -> None:
+    assert not is_safe_sql("DELETE FROM videos")

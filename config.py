@@ -1,40 +1,35 @@
-import os
+from functools import lru_cache
+from typing import Any, cast
 
-from dotenv import load_dotenv
-
-from logging_config import setup_logger
-
-logger = setup_logger(__name__)
-
-load_dotenv()
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings:
-    """Settings for the application. If LOCAL_APP is True en .env file,
-    the bot runs on the host, and you need to connect to the database using 5433 port.
-    Else the bot runs on the docker, and you need to connect to the database using 5432 port.
-    """
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
-    def __init__(self):
-        self.LOCAL_APP: bool = os.getenv("LOCAL_APP", "False").lower() == "true"
-        self.BOT_TOKEN: str = os.getenv("BOT_TOKEN")
+    bot_token: str = Field(alias="BOT_TOKEN")
+    db_host: str = Field(default="db", alias="DB_HOST")
+    db_port: int = Field(default=5432, alias="DB_PORT")
+    db_name: str = Field(default="videodb", alias="DB_NAME")
+    db_user: str = Field(alias="DB_USER")
+    db_password: str = Field(alias="DB_PASSWORD")
+    ollama_host: str = Field(default="http://ollama:11434", alias="OLLAMA_HOST")
+    ollama_model: str = Field(default="llama3.1:8b", alias="OLLAMA_MODEL")
 
-        self.DB_USER: str = os.getenv("DB_USER")
-        self.DB_PASSWORD: str = os.getenv("DB_PASSWORD")
-        self.DB_NAME: str = os.getenv("DB_NAME")
-
-        if self.LOCAL_APP:
-            self.DB_HOST: str = "localhost"
-            self.DB_PORT: str = "5433"
-            logger.info("LOCAL_APP is True, running in local mode")
-        else:
-            self.DB_HOST: str = os.getenv("DB_HOST", "db")  # для Docker
-            self.DB_PORT: str = os.getenv("DB_PORT", "5432")
-
-        self.DSN = f"postgresql://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
-
-        self.OLLAMA_HOST: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-        self.OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
+    @property
+    def dsn(self) -> str:
+        return (
+            f"postgresql://{self.db_user}:{self.db_password}"
+            f"@{self.db_host}:{self.db_port}/{self.db_name}"
+        )
 
 
-settings = Settings()
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings_type = cast(Any, Settings)
+    return cast(Settings, settings_type())

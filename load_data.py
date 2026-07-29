@@ -1,8 +1,9 @@
+import argparse
 import asyncio
 import json
-import argparse
-import sys
 from pathlib import Path
+from typing import Any
+
 from dateutil.parser import isoparse
 
 from db.client import get_connection
@@ -13,53 +14,47 @@ logger = setup_logger(__name__)
 DEFAULT_JSON_FILE = "videos.json"
 
 
-def clean_keys(obj):
-    """
-    Рекурсивно удаляет начальные и конечные пробелы из ключей словарей,
-    которые могут присутствовать в JSON из-за ошибок форматирования.
-    """
+def clean_keys(obj: Any) -> Any:
     if isinstance(obj, dict):
-        return {key.strip(): clean_keys(value) for key, value in obj.items()}
-    elif isinstance(obj, list):
+        return {str(key).strip(): clean_keys(value) for key, value in obj.items()}
+    if isinstance(obj, list):
         return [clean_keys(item) for item in obj]
-    else:
-        return obj
+    return obj
 
 
-def parse_arguments():
-    parser = argparse.ArgumentParser(
-        description="Load video data from JSON file into the database."
-    )
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Load video data into PostgreSQL.")
     parser.add_argument(
         "json_file",
         nargs="?",
         default=DEFAULT_JSON_FILE,
-        help=f"Path to the JSON file (default: {DEFAULT_JSON_FILE})",
+        help=f"Path to the JSON file. Default: {DEFAULT_JSON_FILE}",
     )
     return parser.parse_args()
 
 
-async def load_data(json_file: str):
+def read_payload(json_file: str) -> list[dict[str, Any]]:
     json_path = Path(json_file)
     if not json_path.exists():
-        logger.error(f"Error: File not found: {json_path}")
-        sys.exit(1)
+        logger.error("file not found: %s", json_path)
+        raise SystemExit(1)
 
-    logger.info(f"Loading data from {json_path}...")
     try:
-        with open(json_path, "r", encoding="utf-8") as f:
-            raw_data = json.load(f)
-            data = clean_keys(raw_data)
-    except json.JSONDecodeError as e:
-        logger.error(f"Error decoding JSON: {e}")
-        sys.exit(1)
+        data = clean_keys(json.loads(json_path.read_text(encoding="utf-8")))
+    except json.JSONDecodeError:
+        logger.exception("invalid json: %s", json_path)
+        raise SystemExit(1) from None
 
-    if "videos" not in data:
-        logger.error("Invalid JSON format: missing 'videos' key")
-        sys.exit(1)
+    videos = data.get("videos")
+    if not isinstance(videos, list):
+        logger.error("invalid payload: missing videos list")
+        raise SystemExit(1)
 
-    videos = data["videos"]
-    logger.info(f"Found {len(videos)} videos")
+    return videos
+
+
+async def load_data(json_file: str) -> None:
+    videos = read_payload(json_file)
 
     conn = await get_connection()
     try:
@@ -72,7 +67,7 @@ async def load_data(json_file: str):
                         comments_count, reports_count, created_at, updated_at
                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                     ON CONFLICT (id) DO NOTHING
-                """,
+                    """,
                     video["id"],
                     video["creator_id"],
                     isoparse(video["video_created_at"]),
@@ -84,8 +79,7 @@ async def load_data(json_file: str):
                     isoparse(video["updated_at"]),
                 )
 
-                # Загрузка снапшотов
-                for snap in video.get("snapshots", []):
+                for snapshot in video.get("snapshots", []):
                     await conn.execute(
                         """
                         INSERT INTO video_snapshots (
@@ -94,28 +88,29 @@ async def load_data(json_file: str):
                             created_at, updated_at
                         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                         ON CONFLICT (id) DO NOTHING
-                    """,
-                        snap["id"],
-                        snap["video_id"],
-                        snap["views_count"],
-                        snap["likes_count"],
-                        snap["comments_count"],
-                        snap["reports_count"],
-                        snap["delta_views_count"],
-                        snap["delta_likes_count"],
-                        snap["delta_comments_count"],
-                        snap["delta_reports_count"],
-                        isoparse(snap["created_at"]),
-                        isoparse(snap["updated_at"]),
+                        """,
+                        snapshot["id"],
+                        snapshot["video_id"],
+                        snapshot["views_count"],
+                        snapshot["likes_count"],
+                        snapshot["comments_count"],
+                        snapshot["reports_count"],
+                        snapshot["delta_views_count"],
+                        snapshot["delta_likes_count"],
+                        snapshot["delta_comments_count"],
+                        snapshot["delta_reports_count"],
+                        isoparse(snapshot["created_at"]),
+                        isoparse(snapshot["updated_at"]),
                     )
-        logger.info("Data loaded successfully")
-    except Exception as e:
-        logger.error(f"An error occurred during data loading: {e}")
-        sys.exit(1)
+    except Exception:
+        logger.exception("data loading failed")
+        raise SystemExit(1) from None
     finally:
         await conn.close()
 
+    logger.info("data loaded: %s videos", len(videos))
+
 
 if __name__ == "__main__":
-    args = parse_arguments()
-    asyncio.run(load_data(args.json_file))
+    arguments = parse_arguments()
+    asyncio.run(load_data(arguments.json_file))

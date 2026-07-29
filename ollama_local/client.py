@@ -1,91 +1,78 @@
+import asyncio
 import re
+from collections.abc import Callable
+from typing import Any
 
 import ollama
 
-from config import settings
+from config import get_settings
 
-# Настраиваем клиент на наш хост (по умолчанию localhost:11434)
-client = ollama.Client(host=settings.OLLAMA_HOST)
+_PROMPT_TEMPLATE = """
+You convert a Russian natural-language analytics question into one PostgreSQL query.
+
+Rules:
+- Return SQL only.
+- The query must return exactly one numeric value.
+- Use `videos` for final metrics.
+- Use `video_snapshots` for growth metrics.
+- Join `video_snapshots` to `videos` by `video_id = id` when the query filters by creator and asks about growth.
+- `video_created_at` is the publication timestamp.
+- `created_at` in `video_snapshots` is the snapshot timestamp.
+- For day filters use a half-open range.
+- Do not use DML, DDL, CTE, window functions, or multiple statements.
+- Return an empty string if the request is not a valid video analytics question.
+
+Schema:
+videos(id UUID, creator_id TEXT, video_created_at TIMESTAMPTZ, views_count INTEGER, likes_count INTEGER, comments_count INTEGER, reports_count INTEGER, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+video_snapshots(id TEXT, video_id UUID, views_count INTEGER, likes_count INTEGER, comments_count INTEGER, reports_count INTEGER, delta_views_count INTEGER, delta_likes_count INTEGER, delta_comments_count INTEGER, delta_reports_count INTEGER, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+
+Examples:
+"Сколько всего видео?" -> SELECT COUNT(*) FROM videos
+"Сколько просмотров добавилось 28 ноября 2025?" -> SELECT SUM(delta_views_count) FROM video_snapshots WHERE created_at >= '2025-11-28' AND created_at < '2025-11-29'
+"Сколько видео у креатора X набрали больше 1000 просмотров?" -> SELECT COUNT(*) FROM videos WHERE creator_id = 'X' AND views_count > 1000
+"На сколько выросли просмотры у креатора X с 10:00 до 15:00 28 ноября 2025?" -> SELECT SUM(vs.delta_views_count) FROM video_snapshots AS vs JOIN videos AS v ON vs.video_id = v.id WHERE v.creator_id = 'X' AND vs.created_at >= '2025-11-28 10:00:00' AND vs.created_at < '2025-11-28 15:00:00'
+
+Question:
+{user_query}
+
+SQL:
+""".strip()
+
+
+def _build_client() -> ollama.Client:
+    settings = get_settings()
+    return ollama.Client(host=settings.ollama_host)
+
+
+def _normalize_sql(raw: str) -> str:
+    value = raw.strip()
+
+    if value.startswith("```"):
+        value = value.split("\n", 1)[1] if "\n" in value else value
+    if value.endswith("```"):
+        value = value.rsplit("\n", 1)[0] if "\n" in value else value
+
+    value = re.sub(r"^(sql:?)[\s]*", "", value, flags=re.IGNORECASE).strip()
+    match = re.search(r"(SELECT.+)", value, flags=re.IGNORECASE | re.DOTALL)
+    if match:
+        value = match.group(1)
+
+    return value.rstrip(";").strip()
+
+
+def _generate_sql_sync(
+    user_query: str,
+    generate: Callable[..., dict[str, Any]] | None = None,
+) -> str:
+    settings = get_settings()
+    generator = generate or _build_client().generate
+    response = generator(
+        model=settings.ollama_model,
+        prompt=_PROMPT_TEMPLATE.format(user_query=user_query),
+        options={"temperature": 0.0, "num_predict": 512},
+    )
+    return _normalize_sql(str(response.get("response", "")))
 
 
 async def generate_sql(user_query: str) -> str:
-    """
-    Генерирует SQL-запрос на основе пользовательского запроса на русском.
-    Возвращает чистый SQL (без объяснений).
-    """
-    schema_description = """
-    Ты — строгий SQL-генератор для PostgreSQL, который преобразует вопросы на русском языке в **единственный корректный SQL-запрос**, возвращающий **ровно одно число**.
-
-    ### СХЕМА БД
-    Таблица `videos`:
-    - id (UUID) — идентификатор видео
-    - creator_id (TEXT) — ID креатора
-    - video_created_at (TIMESTAMPTZ) — дата публикации видео
-    - views_count, likes_count, comments_count, reports_count (INTEGER) — итоговые значения
-
-    Таблица `video_snapshots`:
-    - video_id (UUID) → videos.id
-    - created_at (TIMESTAMPTZ) — момент замера (обычно раз в час)
-    - delta_views_count, delta_likes_count, delta_comments_count, delta_reports_count (INTEGER) — прирост с предыдущего замера
-
-    ### ПРАВИЛА ГЕНЕРАЦИИ
-    1. **ВСЕГДА возвращай ТОЛЬКО SQL-запрос, без пояснений, markdown или лишнего текста.**
-    2. **Запрос ДОЛЖЕН возвращать одно число** — используй `COUNT(*)`, `SUM(...)`, но НЕ `SELECT *`.
-    3. **Если вопрос про "итоговые" метрики (всего, набрало, имеет)** → используй только таблицу `videos`.
-    4. **Если вопрос про "прирост", "выросли", "добавилось", "новые за период"** → используй `SUM(delta_*)` из `video_snapshots`.
-    5. **Если упоминается креатор И нужна статистика по изменениям** → ОБЯЗАТЕЛЬНО JOIN `video_snapshots` с `videos` по `video_id = id`.
-    6. **Дата публикации** — `video_created_at` в `videos`.  
-       **Дата прироста** — `created_at` в `video_snapshots`.
-    7. **Для фильтрации по дню используй:**  
-       `created_at >= 'YYYY-MM-DD' AND created_at < 'YYYY-MM-DD'::date + INTERVAL '1 day'`
-    8. **Для фильтрации по времени суток (например, с 10:00 до 15:00 28 ноября):**  
-       `created_at >= '2025-11-28 10:00:00' AND created_at < '2025-11-28 15:00:00'`
-    9. **Никогда не используй подзапросы, оконные функции, CTE или сложную логику — только простые SELECT с JOIN при необходимости.**
-    10. **Если запрос не имеет смысла, не относится к статистике видео или не содержит распознаваемых данных — верни пустую строку.**
-
-    ### ПРИМЕРЫ
-    "Сколько всего видео?" → SELECT COUNT(*) FROM videos
-    "Сколько просмотров добавилось 28 ноября 2025?" → SELECT SUM(delta_views_count) FROM video_snapshots WHERE created_at >= '2025-11-28' AND created_at < '2025-11-29'
-    "Сколько видео у креатора X набрали больше 1000 просмотров?" → SELECT COUNT(*) FROM videos WHERE creator_id = 'X' AND views_count > 1000
-    "На сколько выросли просмотры у креатора X с 10:00 до 15:00 28 ноября 2025?" → SELECT SUM(vs.delta_views_count) FROM video_snapshots vs JOIN videos v ON vs.video_id = v.id WHERE v.creator_id = 'X' AND vs.created_at >= '2025-11-28 10:00:00' AND vs.created_at < '2025-11-28 15:00:00'
-
-    ### ЗАПРОС ПОЛЬЗОВАТЕЛЯ
-    {user_query}
-
-    ### ТВОЙ ОТВЕТ (ТОЛЬКО SQL ИЛИ ПУСТО):
-    """
-
-    prompt = f"{schema_description}\n\nПользовательский запрос: {user_query}\n\nSQL:"
-
-    response = client.generate(
-        model=settings.OLLAMA_MODEL,
-        prompt=prompt,
-        options={
-            "temperature": 0.0,  # Максимальная детерминированность
-            "num_predict": 512,  # Достаточно для сложного SQL
-        },
-    )
-
-    raw = response["response"].strip()
-
-    # Убираем markdown код-блоки
-    if raw.startswith("```"):
-        raw = raw.split("\n", 1)[1] if "\n" in raw else raw
-    if raw.endswith("```"):
-        raw = raw.rsplit("\n", 1)[0] if "\n" in raw else raw
-    raw = raw.strip()
-
-    # Убираем возможный префикс "sql"
-    raw = re.sub(r"^(sql|SQL|Sql|SQL:|sql:)\s*", "", raw, flags=re.IGNORECASE).strip()
-
-    # Берём всё начиная с SELECT (на случай лишнего текста)
-    match = re.search(r"(SELECT.+)", raw, flags=re.IGNORECASE)
-    if match:
-        sql = match.group(1)
-    else:
-        sql = raw
-
-    # Финальная чистка
-    sql = sql.strip()
-
-    return sql.rstrip(";").strip()
+    return await asyncio.to_thread(_generate_sql_sync, user_query)

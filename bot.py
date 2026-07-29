@@ -1,27 +1,34 @@
 import asyncio
 import re
 import time
+from collections.abc import Awaitable, Callable
+from typing import Any
 
-from aiogram import Bot, Dispatcher, types
+import asyncpg
+from aiogram import BaseMiddleware, Bot, Dispatcher, Router
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import Message, TelegramObject
 
-from config import settings
+from config import get_settings
 from db.client import create_pool, execute_query_get_number
 from logging_config import setup_logger
 from ollama_local.client import generate_sql
 
 logger = setup_logger(__name__)
 
-bot = Bot(token=settings.BOT_TOKEN)
-dp = Dispatcher()
+router = Router()
 
 
-class DbPoolMiddleware:
-    def __init__(self, pool):
+class DbPoolMiddleware(BaseMiddleware):
+    def __init__(self, pool: asyncpg.Pool) -> None:
         self.pool = pool
 
-    async def __call__(self, handler, event: types.Message, data):
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
         data["pool"] = self.pool
         return await handler(event, data)
 
@@ -31,7 +38,7 @@ def is_safe_sql(sql: str) -> bool:
     if not sql_upper.startswith("SELECT"):
         return False
 
-    dangerous_keywords = [
+    dangerous_keywords = (
         "INSERT",
         "UPDATE",
         "DELETE",
@@ -40,92 +47,88 @@ def is_safe_sql(sql: str) -> bool:
         "CREATE",
         "EXEC",
         "TRUNCATE",
-    ]
-    for kw in dangerous_keywords:
-        if re.search(rf"\b{kw}\b", sql_upper):
-            return False
-
-    allowed_tables = {"videos", "video_snapshots"}
-    found_tables = re.findall(r"\b(videos|video_snapshots)\b", sql.lower())
-    if not found_tables or not set(found_tables).issubset(allowed_tables):
+    )
+    if any(re.search(rf"\b{keyword}\b", sql_upper) for keyword in dangerous_keywords):
         return False
 
-    return True
+    found_tables = re.findall(r"\b(videos|video_snapshots)\b", sql.lower())
+    return bool(found_tables)
 
 
-@dp.message(Command("start"))
-async def start_handler(message: Message):
+@router.message(Command("start"))
+async def start_handler(message: Message) -> None:
     await message.answer(
-        "Привет! Задавай вопросы на русском о статистике видео — я верну одно число.\n\n"
-        "Например:\n"
-        "• Сколько всего просмотров?\n"
-        "• Насколько выросли лайки 28 ноября 2025?\n"
-        "• Сколько видео опубликовано 27 ноября?"
+        "Send a Russian analytics question about video performance. The bot returns one number.",
     )
 
 
-@dp.message()
-async def message_handler(message: Message, pool):
-    user_id = message.from_user.id
-    user_query = message.text.strip()
-    if not user_query:
-        await message.answer("Пожалуйста, введите запрос.")
+@router.message()
+async def message_handler(message: Message, pool: asyncpg.Pool) -> None:
+    if message.text is None:
+        await message.answer("Send a text query.")
         return
 
-    handler_start = time.time()
-    logger.info(f"Получен запрос от пользователя id={user_id}: {user_query}")
+    query = message.text.strip()
+    if not query:
+        await message.answer("Send a non-empty query.")
+        return
 
-    # Генерация SQL
-    sql_gen_start = time.time()
+    user_id = message.from_user.id if message.from_user else "unknown"
+    started_at = time.perf_counter()
+    logger.info("request received user_id=%s query=%s", user_id, query)
+
     try:
-        sql = await generate_sql(user_query)
-    except Exception as e:
-        logger.error(f"Ошибка генерации SQL для пользователя id={user_id}: {e}")
-        await message.answer("Произошла ошибка при обработке запроса.")
+        sql = await generate_sql(query)
+    except Exception:
+        logger.exception("sql generation failed user_id=%s", user_id)
+        await message.answer("Failed to process the request.")
         return
-    sql_gen_time = time.time() - sql_gen_start
 
     if not sql:
-        await message.answer("Не удалось сгенерировать SQL-запрос.")
+        await message.answer("The request could not be converted into SQL.")
         return
 
-    sql = sql.strip().rstrip(";")
-    logger.info(
-        f"Сгенерированный SQL для пользователя id={user_id}: {sql} | Время генерации: {sql_gen_time:.2f}с"
-    )
+    logger.info("sql generated user_id=%s sql=%s", user_id, sql)
 
     if not is_safe_sql(sql):
-        logger.warning(f"Отклонён небезопасный SQL от пользователя id={user_id}: {sql}")
-        await message.answer("Запрос содержит недопустимые операции.")
+        logger.warning("unsafe sql rejected user_id=%s sql=%s", user_id, sql)
+        await message.answer("The generated query did not pass validation.")
         return
 
-    # Выполнение SQL
-    number = await execute_query_get_number(pool, sql)
-    handler_total_time = time.time() - handler_start
+    result = await execute_query_get_number(pool, sql)
+    elapsed = time.perf_counter() - started_at
 
-    if number is None:
-        await message.answer(
-            "Не удалось получить результат. Возможно, запрос некорректен."
-        )
-        logger.info(
-            f"Отправлен ответ пользователю id={user_id}: ошибка | Общее время выполнения: {handler_total_time:.2f}с"
-        )
-    else:
-        await message.answer(str(number))
-        logger.info(
-            f"Отправлен ответ пользователю id={user_id}: {number} | Общее время выполнения: {handler_total_time:.2f}с"
-        )
+    if result is None:
+        logger.info("request failed user_id=%s duration=%.2f", user_id, elapsed)
+        await message.answer("No result was produced for the request.")
+        return
+
+    logger.info(
+        "request completed user_id=%s result=%s duration=%.2f",
+        user_id,
+        result,
+        elapsed,
+    )
+    await message.answer(str(result))
 
 
-async def main():
-    logger.info("Запуск бота...")
+async def main() -> None:
+    settings = get_settings()
     pool = await create_pool()
-    dp.update.middleware(DbPoolMiddleware(pool))
-    await dp.start_polling(bot)
+    bot = Bot(token=settings.bot_token)
+    dispatcher = Dispatcher()
+    dispatcher.update.middleware(DbPoolMiddleware(pool))
+    dispatcher.include_router(router)
+
+    try:
+        await dispatcher.start_polling(bot)
+    finally:
+        await bot.session.close()
+        await pool.close()
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):
-        logger.info("Бот остановлен.")
+        logger.info("bot stopped")

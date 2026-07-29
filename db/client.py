@@ -1,56 +1,42 @@
 import asyncpg
 
-from config import settings
+from config import get_settings
 from logging_config import setup_logger
 
 logger = setup_logger(__name__)
 
 
-async def create_pool():
-    logger.info("Создание пула подключений к БД...")
-    try:
-        pool = await asyncpg.create_pool(
-            dsn=settings.DSN,
-            min_size=2,
-            max_size=10,
-            command_timeout=10,
-        )
-        logger.info("Пул подключений успешно создан.")
-        return pool
-    except Exception as e:
-        logger.error(f"Ошибка создания пула: {e}")
-        raise
+async def create_pool() -> asyncpg.Pool:
+    settings = get_settings()
+    logger.info("creating database pool")
+    return await asyncpg.create_pool(
+        dsn=settings.dsn,
+        min_size=2,
+        max_size=10,
+        command_timeout=10,
+    )
 
 
 async def execute_query_get_number(pool: asyncpg.Pool, sql: str) -> int | None:
-    """
-    Выполняет SQL-запрос и возвращает одно число.
-    Ожидается, что запрос возвращает одну строку с одним значением.
-    """
     try:
         async with pool.acquire() as conn:
             result = await conn.fetchrow(sql)
-
-            if result is None or result[0] is None:
-                logger.warning(f"Запрос вернул некорректный результат. SQL: {sql}")
-                return None
-
-            value = result[0]
-            return int(value)
-
-    except ValueError as e:
-        logger.error(f"Ошибка преобразования результата в число: {e}. SQL: {sql}")
+    except Exception:
+        logger.exception("query execution failed: %s", sql)
         return None
 
-    except Exception as e:
-        logger.error(f"Ошибка выполнения SQL: {e}. SQL: {sql}")
+    if result is None or result[0] is None:
+        logger.warning("query returned empty result: %s", sql)
+        return None
+
+    try:
+        return int(result[0])
+    except (TypeError, ValueError):
+        logger.exception("query result is not numeric: %s", sql)
         return None
 
 
-async def get_connection():
-    """
-    Создаёт одиночное подключение к БД (без пула).
-    Используется для скриптов вроде load_data.py.
-    """
-    logger.info("Создание одиночного подключения к БД...")
-    return await asyncpg.connect(settings.DSN)
+async def get_connection() -> asyncpg.Connection:
+    settings = get_settings()
+    logger.info("creating database connection")
+    return await asyncpg.connect(settings.dsn)
