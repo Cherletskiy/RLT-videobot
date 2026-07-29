@@ -1,6 +1,7 @@
 import asyncio
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.session.aiohttp import AiohttpSession
 
 from app.application.diagnostics import DiagnosticsService
 from app.application.services import AnalyticsQueryService
@@ -23,7 +24,12 @@ logger = setup_logger(__name__)
 async def main() -> None:
     settings = get_settings()
     pool = await create_pool()
-    bot = Bot(token=settings.bot_token)
+    session = (
+        AiohttpSession(proxy=settings.telegram_proxy_url)
+        if settings.telegram_proxy_url
+        else AiohttpSession()
+    )
+    bot = Bot(token=settings.bot_token, session=session)
     dispatcher = Dispatcher()
 
     query_service = AnalyticsQueryService(

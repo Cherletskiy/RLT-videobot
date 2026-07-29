@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     app_db_password: str = Field(default="videobot_reader", alias="APP_DB_PASSWORD")
     ollama_host: str = Field(default="http://ollama:11434", alias="OLLAMA_HOST")
     ollama_model: str = Field(default="llama3.1:8b", alias="OLLAMA_MODEL")
+    telegram_proxy_url: str | None = Field(default=None, alias="TELEGRAM_PROXY_URL")
     bootstrap_data_file: str = Field(default="videos.json", alias="BOOTSTRAP_DATA_FILE")
     admin_telegram_user_ids: tuple[int, ...] = Field(
         default=(),

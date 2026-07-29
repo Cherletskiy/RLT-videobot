@@ -58,6 +58,7 @@ docker compose up -d --build
 `APP_DB_USER` and `APP_DB_PASSWORD` are the read-only runtime credentials used by the bot.
 `ADMIN_TELEGRAM_USER_IDS` is a comma-separated allowlist for admin-only bot commands.
 `BOOTSTRAP_DATA_FILE` points to the dataset used by the bootstrap service.
+`TELEGRAM_PROXY_URL` is optional and can be used in restricted networks where direct access to Telegram is unavailable.
 
 The Docker flow is automatic:
 
@@ -108,6 +109,12 @@ uv run python healthcheck.py
 - Plain message: returns one numeric result
 - `/explain <query>`: returns status, generated SQL, validation details, and result when available
 - `/health`: admin-only runtime diagnostics for the database and Ollama
+
+## Telegram connectivity
+
+- If direct access to Telegram works, leave `TELEGRAM_PROXY_URL` empty
+- If the host or container cannot reach Telegram directly, set `TELEGRAM_PROXY_URL=http://host:port`
+- Proxy support is optional and does not affect environments with direct Telegram access
 
 ## Security model
 
