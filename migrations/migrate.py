@@ -60,11 +60,19 @@ async def ensure_runtime_read_only_role(conn: asyncpg.Connection) -> None:
     await conn.execute(f"GRANT USAGE ON SCHEMA public TO {quoted_role}")
     await conn.execute(f"GRANT SELECT ON TABLE videos TO {quoted_role}")
     await conn.execute(f"GRANT SELECT ON TABLE video_snapshots TO {quoted_role}")
+    await conn.execute(f"GRANT INSERT ON TABLE query_audit_log TO {quoted_role}")
+    await conn.execute(f"GRANT USAGE, SELECT ON SEQUENCE query_audit_log_id_seq TO {quoted_role}")
     await conn.execute(
         f"ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public REVOKE ALL ON TABLES FROM {quoted_role}"
     )
     await conn.execute(
         f"ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public GRANT SELECT ON TABLES TO {quoted_role}"
+    )
+    await conn.execute(
+        f"ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public REVOKE ALL ON SEQUENCES FROM {quoted_role}"
+    )
+    await conn.execute(
+        f"ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {quoted_role}"
     )
 
 

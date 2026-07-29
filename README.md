@@ -93,3 +93,8 @@ uv run pre-commit run --all-files
 - SQL is validated before execution
 - the bot uses a read-only PostgreSQL role at runtime
 - migrations and data import use admin credentials
+
+## Audit trail
+
+- every request is persisted to `query_audit_log`
+- stored fields include user query, generated SQL, validation outcome, result, error message, and latency

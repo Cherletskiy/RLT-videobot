@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from app.application.dto import ValidationResult
+from app.application.dto import QueryAuditEvent, ValidationResult
 
 
 class SqlGenerator(Protocol):
@@ -13,3 +13,7 @@ class SqlValidator(Protocol):
 
 class NumberQueryExecutor(Protocol):
     async def execute(self, sql: str) -> int | None: ...
+
+
+class QueryAuditWriter(Protocol):
+    async def write(self, event: QueryAuditEvent) -> None: ...

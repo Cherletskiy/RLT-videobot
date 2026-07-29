@@ -3,7 +3,10 @@ import asyncio
 from aiogram import Bot, Dispatcher
 
 from app.application.services import AnalyticsQueryService
-from app.infrastructure.query_repository import PostgresAnalyticsRepository
+from app.infrastructure.query_repository import (
+    PostgresAnalyticsRepository,
+    PostgresQueryAuditRepository,
+)
 from app.infrastructure.sql_generator import build_sql_generator
 from app.infrastructure.sql_validator import ReadOnlySqlValidator
 from app.presentation.telegram.dependencies import QueryServiceMiddleware
@@ -25,6 +28,7 @@ async def main() -> None:
         sql_generator=build_sql_generator(),
         sql_validator=ReadOnlySqlValidator(),
         query_executor=PostgresAnalyticsRepository(pool),
+        audit_writer=PostgresQueryAuditRepository(pool),
     )
 
     dispatcher.update.middleware(QueryServiceMiddleware(query_service))

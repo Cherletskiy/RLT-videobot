@@ -1,4 +1,4 @@
-from app.application.dto import ValidationResult
+from app.application.dto import QueryAuditEvent, ValidationResult
 from app.application.services import AnalyticsQueryService
 from app.infrastructure.sql_generator import OllamaSqlGenerator, normalize_sql
 from app.infrastructure.sql_validator import ReadOnlySqlValidator
@@ -19,6 +19,14 @@ class StubExecutor:
 
     async def execute(self, sql: str) -> int | None:
         return self._result
+
+
+class StubAuditWriter:
+    def __init__(self) -> None:
+        self.events: list[QueryAuditEvent] = []
+
+    async def write(self, event: QueryAuditEvent) -> None:
+        self.events.append(event)
 
 
 class StubGenerator:
@@ -86,10 +94,12 @@ def test_sql_validator_rejects_disallowed_function() -> None:
 
 
 async def test_query_service_returns_result_message() -> None:
+    audit_writer = StubAuditWriter()
     service = AnalyticsQueryService(
         sql_generator=StubGenerator("SELECT COUNT(*) FROM videos"),
         sql_validator=StubValidator(True),
         query_executor=StubExecutor(42),
+        audit_writer=audit_writer,
     )
 
     response = await service.handle_query(user_id=1, user_query="Сколько всего видео?")
@@ -97,13 +107,18 @@ async def test_query_service_returns_result_message() -> None:
     assert response.ok is True
     assert response.result == 42
     assert response.message == "42"
+    assert len(audit_writer.events) == 1
+    assert audit_writer.events[0].validation_ok is True
+    assert audit_writer.events[0].result == 42
 
 
 async def test_query_service_rejects_invalid_sql() -> None:
+    audit_writer = StubAuditWriter()
     service = AnalyticsQueryService(
         sql_generator=StubGenerator("SELECT COUNT(*) FROM videos"),
         sql_validator=StubValidator(False, reason="forbidden keyword detected: union"),
         query_executor=StubExecutor(42),
+        audit_writer=audit_writer,
     )
 
     response = await service.handle_query(user_id=1, user_query="Сколько всего видео?")
@@ -111,3 +126,6 @@ async def test_query_service_rejects_invalid_sql() -> None:
     assert response.ok is False
     assert response.message == "The generated query did not pass validation."
     assert response.validation_reason == "forbidden keyword detected: union"
+    assert len(audit_writer.events) == 1
+    assert audit_writer.events[0].validation_ok is False
+    assert audit_writer.events[0].validation_reason == "forbidden keyword detected: union"
