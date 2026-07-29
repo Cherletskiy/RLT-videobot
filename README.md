@@ -70,10 +70,15 @@ uv run pre-commit run --all-files
 - `app/presentation/telegram` Telegram adapter
 - `app/application` use-case orchestration
 - `app/infrastructure/sql_generator.py` Ollama SQL generation
-- `app/infrastructure/sql_validator.py` SQL validation
+- `app/infrastructure/sql_validator.py` SQL guardrails and validation
 - `app/infrastructure/query_repository.py` PostgreSQL query execution
 - `config.py` application settings
 - `db/client.py` PostgreSQL access
 - `migrations/` SQL migrations
 - `load_data.py` JSON import
 - `tests/` unit tests
+
+## Bot usage
+
+- Plain message: returns one numeric result
+- `/explain <query>`: returns status, generated SQL, validation details, and result when available

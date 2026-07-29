@@ -36,12 +36,14 @@ class AnalyticsQueryService:
 
         logger.info("sql generated user_id=%s sql=%s", user_id, sql)
 
-        if not self._sql_validator.validate(sql):
+        validation = self._sql_validator.validate(sql)
+        if not validation.ok:
             logger.warning("unsafe sql rejected user_id=%s sql=%s", user_id, sql)
             return AnalyticsResponse(
                 ok=False,
                 message="The generated query did not pass validation.",
                 sql=sql,
+                validation_reason=validation.reason,
             )
 
         result = await self._query_executor.execute(sql)
@@ -53,6 +55,7 @@ class AnalyticsQueryService:
                 ok=False,
                 message="No result was produced for the request.",
                 sql=sql,
+                validation_reason=validation.reason,
             )
 
         logger.info(

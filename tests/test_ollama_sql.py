@@ -1,14 +1,16 @@
+from app.application.dto import ValidationResult
 from app.application.services import AnalyticsQueryService
 from app.infrastructure.sql_generator import OllamaSqlGenerator, normalize_sql
 from app.infrastructure.sql_validator import ReadOnlySqlValidator
 
 
 class StubValidator:
-    def __init__(self, is_valid: bool) -> None:
+    def __init__(self, is_valid: bool, reason: str | None = None) -> None:
         self._is_valid = is_valid
+        self._reason = reason
 
-    def validate(self, sql: str) -> bool:
-        return self._is_valid
+    def validate(self, sql: str) -> ValidationResult:
+        return ValidationResult(ok=self._is_valid, reason=self._reason)
 
 
 class StubExecutor:
@@ -49,17 +51,38 @@ def test_ollama_sql_generator_keeps_select_only() -> None:
 def test_sql_validator_accepts_expected_tables() -> None:
     validator = ReadOnlySqlValidator()
 
-    assert validator.validate("SELECT COUNT(*) FROM videos")
+    assert validator.validate("SELECT COUNT(*) FROM videos").ok
     assert validator.validate(
         "SELECT SUM(vs.delta_views_count) FROM video_snapshots AS vs "
         "JOIN videos AS v ON vs.video_id = v.id",
-    )
+    ).ok
 
 
 def test_sql_validator_rejects_dml() -> None:
     validator = ReadOnlySqlValidator()
 
-    assert not validator.validate("DELETE FROM videos")
+    result = validator.validate("DELETE FROM videos")
+
+    assert result.ok is False
+    assert result.reason == "only SELECT statements are allowed"
+
+
+def test_sql_validator_rejects_system_schema_access() -> None:
+    validator = ReadOnlySqlValidator()
+
+    result = validator.validate("SELECT COUNT(*) FROM pg_catalog.pg_tables")
+
+    assert result.ok is False
+    assert result.reason == "system schemas are not allowed"
+
+
+def test_sql_validator_rejects_disallowed_function() -> None:
+    validator = ReadOnlySqlValidator()
+
+    result = validator.validate("SELECT pg_sleep(10) FROM videos")
+
+    assert result.ok is False
+    assert result.reason == "system functions are not allowed"
 
 
 async def test_query_service_returns_result_message() -> None:
@@ -79,7 +102,7 @@ async def test_query_service_returns_result_message() -> None:
 async def test_query_service_rejects_invalid_sql() -> None:
     service = AnalyticsQueryService(
         sql_generator=StubGenerator("SELECT COUNT(*) FROM videos"),
-        sql_validator=StubValidator(False),
+        sql_validator=StubValidator(False, reason="forbidden keyword detected: union"),
         query_executor=StubExecutor(42),
     )
 
@@ -87,3 +110,4 @@ async def test_query_service_rejects_invalid_sql() -> None:
 
     assert response.ok is False
     assert response.message == "The generated query did not pass validation."
+    assert response.validation_reason == "forbidden keyword detected: union"
